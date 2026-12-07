@@ -740,8 +740,11 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var gridHatDirection = 4   // (dy + 1) * 3 + (dx + 1); 4 = centred
 
     @Volatile
-    private var keyMap: Map<Int, Int> =
-        GameButtons.DEFAULT_LOOKUP
+    private var keyMaps: Map<Int, Map<Int, Int>> =
+        mapOf(0 to GameButtons.DEFAULT_LOOKUP)
+
+    private fun keyMapFor(player: Int): Map<Int, Int> =
+        keyMaps[player] ?: keyMaps[0] ?: GameButtons.DEFAULT_LOOKUP
 
     private var vibrator: Vibrator? = null
     /** #97, #118: live analog-vs-digital trigger arbitration per device/side (without permanent latch). */
@@ -818,15 +821,15 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
         lifecycleScope.launch {
             val store = KeymapStore(applicationContext)
 
-            keyMap =
+            keyMaps =
                 withContext(Dispatchers.IO) {
                     EmulatorRuntime.ensureLoaded()
 
-                    store.androidToGameKey.firstOrNull()
-                        ?: GameButtons.DEFAULT_LOOKUP
+                    store.androidToGameKeyByPlayer.firstOrNull()
+                        ?: mapOf(0 to GameButtons.DEFAULT_LOOKUP)
                 }
             launch {
-                store.androidToGameKey.collect { keyMap = it }
+                store.androidToGameKeyByPlayer.collect { keyMaps = it }
             }
 
             showFpsOverlay.value =
@@ -2989,8 +2992,10 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
         }
 
+        // Resolve the player's profile before translating this Android key.
+        val player = playerSlot(event.deviceId)
         val gameKey =
-            keyMap[keyCode]
+            keyMapFor(player)[keyCode]
                 ?: return consumeIfGamepad(event) ||
                     super.onKeyDown(
                         keyCode,
@@ -3001,7 +3006,6 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (isAnalogTriggerKey(event)) return true
 
         // P2-P4 controllers play their own slot (I03); P1 continues below unchanged.
-        val player = playerSlot(event.deviceId)
         if (player > 0) {
             if (event.repeatCount == 0) slotInput.keyDown(player, identity, gameKey)
             return true
@@ -3160,7 +3164,7 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
                 axes.lx, axes.ly, axes.rx, axes.ry, axes.lt, axes.rt,
                 if (hat) axes.hatX else 0f,
                 if (hat) axes.hatY else 0f,
-                keyMap[KeyEvent.KEYCODE_BUTTON_L2], keyMap[KeyEvent.KEYCODE_BUTTON_R2],
+                keyMapFor(player)[KeyEvent.KEYCODE_BUTTON_L2], keyMapFor(player)[KeyEvent.KEYCODE_BUTTON_R2],
             )
             return true
         }
@@ -3183,7 +3187,7 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
      *  a press past half way on another button the mapping puts L2 or R2 on. */
     private fun emitTriggers(lt: Float, rt: Float) {
         for (out in triggerSent.changes(xendroid.compose.gamepad.AnalogTriggers.outputs(lt, rt,
-                keyMap[KeyEvent.KEYCODE_BUTTON_L2], keyMap[KeyEvent.KEYCODE_BUTTON_R2]))) {
+                keyMapFor(0)[KeyEvent.KEYCODE_BUTTON_L2], keyMapFor(0)[KeyEvent.KEYCODE_BUTTON_R2]))) {
             session.keyEvent(out.key, out.pressed, out.value)
         }
     }
