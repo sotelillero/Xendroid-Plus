@@ -151,7 +151,7 @@ fun KeymapScreen(vm: KeymapViewModel, onBack: () -> Unit, inGame: Boolean = fals
                 XdButton(
                     "P${slot + 1}",
                     { vm.selectPlayer(slot) },
-                    kind = if (state.player == slot) XdButtonKind.PRIMARY else XdButtonKind.SECONDARY,
+                    kind = if (state.player == slot) XdButtonKind.PRIMARY else XdButtonKind.GHOST,
                     size = XdButtonSize.SM,
                 )
             }
