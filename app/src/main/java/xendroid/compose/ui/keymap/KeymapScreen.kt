@@ -142,6 +142,25 @@ fun KeymapScreen(vm: KeymapViewModel, onBack: () -> Unit, inGame: Boolean = fals
         },
         showNav = !inGame,
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            (0..3).forEach { slot ->
+                XdButton(
+                    "P${slot + 1}",
+                    { vm.selectPlayer(slot) },
+                    kind = if (state.player == slot) XdButtonKind.PRIMARY else XdButtonKind.SECONDARY,
+                    size = XdButtonSize.SM,
+                )
+            }
+        }
+        Text(
+            "Configurando mando P${state.player + 1}",
+            style = XdText.note,
+            color = Xd.colors.fg3,
+        )
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val wide = maxWidth >= 720.dp
             val drawing: @Composable ColumnScope.() -> Unit = {
