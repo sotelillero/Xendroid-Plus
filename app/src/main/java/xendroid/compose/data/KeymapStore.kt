@@ -26,6 +26,7 @@ data class KeymapDto(
     val initialized: Boolean = false,
     val bindings: Map<Int, Int> = emptyMap(),
     val vibrate: Boolean? = null,
+    val profiles: Map<Int, Map<Int, Int>> = emptyMap(),
 )
 
 /**
@@ -52,42 +53,61 @@ class KeymapStore(private val appContext: Context) {
         emit(KeymapDto())
     }
 
-    /** button index 0..15 -> bound Android keycode (default-filled where absent). */
-    val bindings: Flow<Map<Int, Int>> = data.map { dto -> readBindings(dto.bindings) }
+    /** P1 legacy flow retained for existing callers. */
+    val bindings: Flow<Map<Int, Int>> = data.map { dto -> profileBindings(dto, 0) }
 
-    /** Android keycode -> game KEY_CODE, ready for the host lookup. Unbound (0) dropped. */
-    val androidToGameKey: Flow<Map<Int, Int>> = data.map { dto ->
-        val out = HashMap<Int, Int>(GameButtons.ALL.size)
-        for (b in GameButtons.ALL) {
-            val code = dto.bindings[b.index] ?: b.defaultAndroidKey
-            if (code != 0) out[code] = b.keyCode
-        }
-        out
+    /** Per-player button-index -> Android-keycode bindings. */
+    val allBindings: Flow<Map<Int, Map<Int, Int>>> = data.map { dto ->
+        (0..3).associateWith { slot -> profileBindings(dto, slot) }
+    }
+
+    /** P1 legacy lookup retained for existing callers. */
+    val androidToGameKey: Flow<Map<Int, Int>> = data.map { dto -> toGameLookup(profileBindings(dto, 0)) }
+
+    /** Android keycode -> game KEY_CODE, independently for each controller slot. */
+    val androidToGameKeyByPlayer: Flow<Map<Int, Map<Int, Int>>> = data.map { dto ->
+        (0..3).associateWith { slot -> toGameLookup(profileBindings(dto, slot)) }
     }
 
     val vibrateEnabled: Flow<Boolean> = data.map { it.vibrate ?: false }
 
-    suspend fun setBinding(index: Int, androidKeyCode: Int) {
-        store.updateData { dto ->
-            dto.copy(initialized = true, bindings = dto.bindings + (index to androidKeyCode))
-        }
+    suspend fun setBinding(index: Int, androidKeyCode: Int, player: Int = 0) {
+        setBindings(mapOf(index to androidKeyCode), player)
     }
 
-    /** 15o: several buttons in one write (a key traded between two buttons, the face-button swap). */
-    suspend fun setBindings(changes: Map<Int, Int>) {
+    suspend fun setBindings(changes: Map<Int, Int>, player: Int = 0) {
         if (changes.isEmpty()) return
+        require(player in 0..3) { "Player slot must be between 0 and 3" }
         store.updateData { dto ->
-            dto.copy(initialized = true, bindings = dto.bindings + changes)
+            val updated = profileBindings(dto, player) + changes
+            if (player == 0) dto.copy(initialized = true, bindings = updated, profiles = dto.profiles + (0 to updated))
+            else dto.copy(initialized = true, profiles = dto.profiles + (player to updated))
         }
     }
 
-    /** Clear a single binding (stores 0 = unbound, matching legacy "Clear"). */
-    suspend fun clearBinding(index: Int) = setBinding(index, 0)
+    suspend fun clearBinding(index: Int, player: Int = 0) = setBinding(index, 0, player)
 
-    /** Reset all 16 rows to KeyMapConfig.DEFAULT_KEYMAPPERS. */
-    suspend fun resetToDefaults() {
+    suspend fun resetToDefaults(player: Int = 0) {
+        require(player in 0..3) { "Player slot must be between 0 and 3" }
         val defaults = GameButtons.ALL.associate { it.index to it.defaultAndroidKey }
-        store.updateData { dto -> dto.copy(initialized = true, bindings = defaults) }
+        store.updateData { dto ->
+            if (player == 0) dto.copy(initialized = true, bindings = defaults, profiles = dto.profiles + (0 to defaults))
+            else dto.copy(initialized = true, profiles = dto.profiles + (player to defaults))
+        }
+    }
+
+    private fun profileBindings(dto: KeymapDto, player: Int): Map<Int, Int> {
+        val stored = if (player == 0) dto.profiles[0] ?: dto.bindings else dto.profiles[player] ?: emptyMap()
+        return readBindings(stored)
+    }
+
+    private fun toGameLookup(bindings: Map<Int, Int>): Map<Int, Int> {
+        val out = HashMap<Int, Int>(GameButtons.ALL.size)
+        for (b in GameButtons.ALL) {
+            val code = bindings[b.index] ?: b.defaultAndroidKey
+            if (code != 0) out[code] = b.keyCode
+        }
+        return out
     }
 
     suspend fun setVibrate(enabled: Boolean) {
