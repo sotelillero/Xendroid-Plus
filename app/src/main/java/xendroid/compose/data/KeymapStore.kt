@@ -49,7 +49,11 @@ class KeymapStore(private val appContext: Context) {
 
     private val data: Flow<KeymapDto> = store.data.catch {
         if (it is CancellationException) throw it
-        Log.w("KeymapStore", "Keymap unreadable    /** P1 legacy flow retained for existing callers. */
+        Log.w("KeymapStore", "Keymap unreadable; defaults apply", it)
+        emit(KeymapDto())
+    }
+
+    /** P1 legacy flow retained for existing callers. */
     val bindings: Flow<Map<Int, Int>> = data.map { dto -> profileBindings(dto, 0) }
 
     /** Per-player button-index -> Android-keycode bindings. */
@@ -71,7 +75,6 @@ class KeymapStore(private val appContext: Context) {
         setBindings(mapOf(index to androidKeyCode), player)
     }
 
-    /** Apply a key trade/swap to the selected controller profile. */
     suspend fun setBindings(changes: Map<Int, Int>, player: Int = 0) {
         if (changes.isEmpty()) return
         require(player in 0..3) { "Player slot must be between 0 and 3" }
@@ -105,9 +108,6 @@ class KeymapStore(private val appContext: Context) {
             if (code != 0) out[code] = b.keyCode
         }
         return out
-    }
-
-.copy(initialized = true, bindings = defaults) }
     }
 
     suspend fun setVibrate(enabled: Boolean) {
